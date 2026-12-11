@@ -30,6 +30,11 @@
 #endif
 #include "lj_strfmt.h"
 
+#if LJ_TARGET_WINDOWS
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#endif
+
 /* -- Common helper functions --------------------------------------------- */
 
 #define lj_checkapi_slot(idx) \
@@ -1288,13 +1293,72 @@ static TValue *api_call_base(lua_State *L, int nargs)
 #define api_call_base(L, nargs)	(L->top - (nargs))
 #endif
 
+#define LJ_MAX_CCALLS		200
+#define LJ_CSTACK_CHECKDEPTH	16
+#define LJ_CSTACK_MINFREE	(128*1024)
+
+#if LJ_TARGET_WINDOWS
+typedef VOID (WINAPI *api_GetStackLimits)(PULONG_PTR, PULONG_PTR);
+
+static int api_cstack_low(void)
+{
+  static api_GetStackLimits getlimits;
+  static int resolved;
+  ULONG_PTR lo, hi, minfree;
+  char here;
+  if (!resolved) {
+    HMODULE k32 = GetModuleHandleA("kernel32.dll");
+    if (k32)
+      getlimits = (api_GetStackLimits)(void *)GetProcAddress(k32,
+					    "GetCurrentThreadStackLimits");
+    resolved = 1;
+  }
+  if (!getlimits) return 0;
+  getlimits(&lo, &hi);
+  minfree = (hi - lo) / 4;
+  if (minfree > LJ_CSTACK_MINFREE) minfree = LJ_CSTACK_MINFREE;
+  return (ULONG_PTR)&here - lo < minfree;
+}
+#else
+#define api_cstack_low()	0
+#endif
+
+static int api_ccalls_exceeded(lua_State *L)
+{
+  void *cf = cframe_raw(L->cframe);
+  int depth = 0;
+  while (cf) {
+    if (++depth >= LJ_MAX_CCALLS) return 1;
+    cf = cframe_raw(cframe_prev(cf));
+  }
+  return depth >= LJ_CSTACK_CHECKDEPTH && api_cstack_low();
+}
+
+static int api_cstack_overflow(lua_State *L)
+{
+  lj_err_callermsg(L, "C stack overflow");
+  return 0;
+}
+
+static void api_ccalls_check(lua_State *L, TValue *base)
+{
+  if (LJ_UNLIKELY(api_ccalls_exceeded(L))) {
+    GCfunc *fn = lj_func_newC(L, 0, getcurrenv(L));
+    fn->c.f = api_cstack_overflow;
+    setfuncV(L, base-1-LJ_FR2, fn);
+  }
+}
+
 LUA_API void lua_call(lua_State *L, int nargs, int nresults)
 {
+  TValue *base;
   lj_api_enter(L);
   lj_checkapi(L->status == LUA_OK || L->status == LUA_ERRERR,
 	      "thread called in wrong state %d", L->status);
   lj_checkapi_slot(nargs+1);
-  lj_vm_call(L, api_call_base(L, nargs), nresults+1);
+  base = api_call_base(L, nargs);
+  api_ccalls_check(L, base);
+  lj_vm_call(L, base, nresults+1);
 }
 
 LUA_API int lua_pcall(lua_State *L, int nargs, int nresults, int errfunc)
@@ -1303,6 +1367,7 @@ LUA_API int lua_pcall(lua_State *L, int nargs, int nresults, int errfunc)
   global_State *g = G(L);
   uint8_t oldh = hook_save(g);
   ptrdiff_t ef;
+  TValue *base;
   int status;
   lj_checkapi(L->status == LUA_OK || L->status == LUA_ERRERR,
 	      "thread called in wrong state %d", L->status);
@@ -1313,7 +1378,9 @@ LUA_API int lua_pcall(lua_State *L, int nargs, int nresults, int errfunc)
     cTValue *o = index2adr_stack(L, errfunc);
     ef = savestack(L, o);
   }
-  status = lj_vm_pcall(L, api_call_base(L, nargs), nresults+1, ef);
+  base = api_call_base(L, nargs);
+  api_ccalls_check(L, base);
+  status = lj_vm_pcall(L, base, nresults+1, ef);
   if (status) hook_restore(g, oldh);
   return status;
 }
@@ -1342,6 +1409,8 @@ LUA_API int lua_cpcall(lua_State *L, lua_CFunction func, void *ud)
   int status;
   lj_checkapi(L->status == LUA_OK || L->status == LUA_ERRERR,
 	      "thread called in wrong state %d", L->status);
+  if (LJ_UNLIKELY(api_ccalls_exceeded(L)))
+    func = api_cstack_overflow;
   status = lj_vm_cpcall(L, func, ud, cpcall);
   if (status) hook_restore(g, oldh);
   return status;
