@@ -21,6 +21,7 @@
 #include "lj_bc.h"
 #if LJ_HASFFI
 #include "lj_ctype.h"
+#include "lj_cdata.h"
 #endif
 #include "lj_strfmt.h"
 #include "lj_lex.h"
@@ -241,7 +242,7 @@ static BCReg const_gc(FuncState *fs, GCobj *gc, uint32_t itype)
   TValue key, *o;
   setgcV(L, &key, gc, itype);
   /* NOBARRIER: the key is new or kept alive. */
-  o = lj_tab_set(L, fs->kt, &key);
+  o = lj_tab_setraw(L, fs->kt, &key);  /* Must keep cdata identity. */
   if (tvhaskslot(o))
     return tvkslot(o);
   o->u64 = fs->nkgc;
@@ -274,7 +275,7 @@ void lj_parse_keepcdata(LexState *ls, TValue *tv, GCcdata *cd)
   /* NOBARRIER: the key is new or kept alive. */
   lua_State *L = ls->L;
   setcdataV(L, tv, cd);
-  setboolV(lj_tab_set(L, ls->fs->kt, tv), 1);
+  setboolV(lj_tab_setraw(L, ls->fs->kt, tv), 1);
 }
 #endif
 
@@ -1075,9 +1076,13 @@ static void bcemit_unop(FuncState *fs, BCOp op, ExpDesc *e)
 	if (e->k == VKCDATA) {  /* Fold in-place since cdata is not interned. */
 	  GCcdata *cd = cdataV(&e->u.nval);
 	  uint64_t *p = (uint64_t *)cdataptr(cd);
-	  if (cd->ctypeid == CTID_COMPLEX_DOUBLE)
+	  if (cd->ctypeid == CTID_COMPLEX_DOUBLE) {
 	    p[1] ^= U64x(80000000,00000000);
-	  else
+	  } else if (cd->ctypeid == CTID_INT64) {
+	    cd = lj_cdata_new_(fs->L, CTID_INT64, 8);
+	    *(uint64_t *)cdataptr(cd) = ~*p+1u;
+	    lj_parse_keepcdata(fs->ls, &e->u.nval, cd);
+	  } else
 	    *p = ~*p+1u;
 	  return;
 	} else

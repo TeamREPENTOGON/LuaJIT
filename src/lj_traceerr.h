@@ -54,6 +54,8 @@ TREDEF(NYIIR,	"NYI: cannot assemble IR instruction %d")
 TREDEF(NYIPHI,	"NYI: PHI shuffling too complex")
 TREDEF(NYICOAL,	"NYI: register coalescing too complex")
 
+TREDEF(NYII64K,	"NYI: boxed int64_t table key")
+
 #undef TREDEF
 
 /* Detecting unused error messages:

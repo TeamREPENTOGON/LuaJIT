@@ -13,8 +13,17 @@
 #include "lj_gc.h"
 #include "lj_err.h"
 #include "lj_tab.h"
+#if LJ_HASFFI
+#include "lj_ctype.h"
+#include "lj_cdata.h"
+#endif
 
 /* -- Object hashing ------------------------------------------------------ */
+
+#if LJ_HASFFI
+#define tvisi64box(o)	(tviscdata(o) && cdataV(o)->ctypeid == CTID_INT64)
+#define i64boxV(o)	(*(int64_t *)cdataptr(cdataV(o)))
+#endif
 
 /* Hash an arbitrary key and return its anchor position in the hash table. */
 static Node *hashkey(const GCtab *t, cTValue *key)
@@ -26,10 +35,43 @@ static Node *hashkey(const GCtab *t, cTValue *key)
     return hashnum(t, key);
   else if (tvisbool(key))
     return hashmask(t, boolV(key));
+#if LJ_HASFFI
+  else if (tvisi64box(key))
+    return hashlohi(t, (uint32_t)i64boxV(key),
+		    (uint32_t)((uint64_t)i64boxV(key) >> 32));
+#endif
   else
     return hashgcref(t, key->gcr);
   /* Only hash 32 bits of lightuserdata on a 64 bit CPU. Good enough? */
 }
+
+#if LJ_HASFFI
+static Node *findi64box(const GCtab *t, cTValue *key)
+{
+  Node *n = hashkey(t, key), *dead = NULL;
+  int64_t k = i64boxV(key);
+  do {
+    if (tviscdata(&n->key)) {
+      if (tvisnil(&n->val)) {
+	if (gcrefeq(n->key.gcr, key->gcr)) dead = n;
+      } else if (tvisi64box(&n->key) && i64boxV(&n->key) == k) {
+	return n;
+      }
+    }
+  } while ((n = nextnode(n)));
+  return dead;
+}
+
+static LJ_AINLINE int i64box2num(TValue *o, cTValue *key)
+{
+  int64_t k = i64boxV(key);
+  if (k >= -((int64_t)1 << 53) && k <= ((int64_t)1 << 53)) {
+    setnumV(o, (lua_Number)k);
+    return 1;
+  }
+  return 0;
+}
+#endif
 
 /* -- Table creation and destruction -------------------------------------- */
 
@@ -284,7 +326,7 @@ void lj_tab_resize(lua_State *L, GCtab *t, uint32_t asize, uint32_t hbits)
     for (i = 0; i <= oldhmask; i++) {
       Node *n = &oldnode[i];
       if (!tvisnil(&n->val))
-	copyTV(L, lj_tab_set(L, t, &n->key), &n->val);
+	copyTV(L, lj_tab_setraw(L, t, &n->key), &n->val);
     }
     g = G(L);
     lj_mem_freevec(g, oldnode, oldhmask+1, Node);
@@ -418,6 +460,15 @@ cTValue *lj_tab_get(lua_State *L, GCtab *t, cTValue *key)
     } else {
       goto genlookup;  /* Else use the generic lookup. */
     }
+#if LJ_HASFFI
+  } else if (tvisi64box(key)) {
+    TValue tmp;
+    Node *n;
+    if (i64box2num(&tmp, key))
+      return lj_tab_get(L, t, &tmp);
+    if ((n = findi64box(t, key)))
+      return &n->val;
+#endif
   } else if (!tvisnil(key)) {
     Node *n;
   genlookup:
@@ -444,7 +495,7 @@ TValue *lj_tab_newkey(lua_State *L, GCtab *t, cTValue *key)
     do {
       if (freenode == nodebase) {  /* No free node found? */
 	rehashtab(L, t, key);  /* Rehash table. */
-	return lj_tab_set(L, t, key);  /* Retry key insertion. */
+	return lj_tab_setraw(L, t, key);  /* Retry key insertion. */
       }
     } while (!tvisnil(&(--freenode)->key));
     setfreetop(t, nodebase, freenode);
@@ -535,6 +586,23 @@ TValue *lj_tab_setstr(lua_State *L, GCtab *t, const GCstr *key)
 
 TValue *lj_tab_set(lua_State *L, GCtab *t, cTValue *key)
 {
+#if LJ_HASFFI
+  TValue tmp;
+  if (tvisi64box(key)) {
+    if (i64box2num(&tmp, key)) {
+      key = &tmp;
+    } else {
+      Node *n = findi64box(t, key);
+      t->nomm = 0;  /* Invalidate negative metamethod cache. */
+      return n ? &n->val : lj_tab_newkey(L, t, key);
+    }
+  }
+#endif
+  return lj_tab_setraw(L, t, key);
+}
+
+TValue *lj_tab_setraw(lua_State *L, GCtab *t, cTValue *key)
+{
   Node *n;
   t->nomm = 0;  /* Invalidate negative metamethod cache. */
   if (tvisstr(key)) {
@@ -584,6 +652,14 @@ uint32_t LJ_FASTCALL lj_tab_keyindex(GCtab *t, cTValue *key)
     int32_t k;
     if (lj_num2int_cond(numV(key), i64, k, (uint32_t)i64 < t->asize))
       return (uint32_t)k + 1;
+#if LJ_HASFFI
+  } else if (tvisi64box(key)) {
+    Node *n;
+    if (i64box2num(&tmp, key))
+      return lj_tab_keyindex(t, &tmp);
+    n = findi64box(t, key);
+    return n ? t->asize + (uint32_t)((n+1) - noderef(t->node)) : ~0u;
+#endif
   }
   if (!tvisnil(key)) {
     Node *n = hashkey(t, key);

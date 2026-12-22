@@ -1943,6 +1943,15 @@ static TRef rec_idx_key(jit_State *J, RecordIndex *ix, IRRef *rbref,
 {
   TRef key;
   GCtab *t = tabV(&ix->tabv);
+#if LJ_HASFFI
+  if (tref_iscdata(ix->key)) {
+    TRef trid;
+    if (cdataV(&ix->keyv)->ctypeid == CTID_INT64)
+      lj_trace_err(J, LJ_TRERR_NYII64K);
+    trid = emitir(IRT(IR_FLOAD, IRT_U16), ix->key, IRFL_CDATA_CTYPEID);
+    emitir(IRTG(IR_NE, IRT_INT), trid, lj_ir_kint(J, CTID_INT64));
+  }
+#endif
   ix->oldv = lj_tab_get(J->L, t, &ix->keyv);  /* Lookup previous value. */
   *rbref = 0;
   rbguard->irt = 0;
