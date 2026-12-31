@@ -4212,6 +4212,7 @@ static void build_ins(BuildCtx *ctx, BCOp op, int defop)
     |  cvtsi2sd xmm1, RB
     |  ucomisd xmm1, xmm0
     |  jne ->vmeta_bnot
+    |  jp ->vmeta_bnot			// NaN compares unordered.
     |  not RB
     |  cvtsi2sd xmm0, RB
     |  movsd qword [BASE+RA*8], xmm0
@@ -4247,10 +4248,12 @@ static void build_ins(BuildCtx *ctx, BCOp op, int defop)
     |  cvtsi2sd xmm2, RA
     |  ucomisd xmm2, xmm0
     |  jne ->vmeta_bitop_r
+    |  jp ->vmeta_bitop_r		// NaN compares unordered.
     |  cvttsd2si RC, xmm1
     |  cvtsi2sd xmm2, RC
     |  ucomisd xmm2, xmm1
     |  jne ->vmeta_bitop_r
+    |  jp ->vmeta_bitop_r
     |.if shift == 1
     |  ins RC, cl
     |.else
@@ -4313,6 +4316,7 @@ static void build_ins(BuildCtx *ctx, BCOp op, int defop)
     |  cvtsi2sd xmm2, RC
     |  ucomisd xmm2, xmm1
     |  jne ->vmeta_bitop_r
+    |  jp ->vmeta_bitop_r		// NaN compares unordered.
     |  movd xmm2, KBASE
     |  mov KBASE, RC
     |  sar KBASE, 31
@@ -4398,6 +4402,7 @@ static void build_ins(BuildCtx *ctx, BCOp op, int defop)
     |  cvtsi2sd xmm2, RC
     |  ucomisd xmm2, xmm1
     |  jne ->vmeta_bitop_r
+    |  jp ->vmeta_bitop_r		// NaN compares unordered.
     |  sar RC, cl
     |  cvtsi2sd xmm0, RC
     |  movsd qword [BASE+RB*8], xmm0
