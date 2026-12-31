@@ -104,30 +104,32 @@ static int32_t ffi_checkint(lua_State *L, int narg)
 
 #define LJLIB_MODULE_ffi_meta
 
+LJ_NORET static void ffi_err_index(lua_State *L, CTypeID id)
+{
+  const char *s = strdata(lj_ctype_repr(L, id, NULL));
+  if (tvisstr(L->base+1)) {
+    lj_err_callerv(L, LJ_ERR_FFI_BADMEMBER, s, strVdata(L->base+1));
+  } else {
+    const char *key = tviscdata(L->base+1) ?
+      strdata(lj_ctype_repr(L, cdataV(L->base+1)->ctypeid, NULL)) :
+      lj_typename(L->base+1);
+    lj_err_callerv(L, LJ_ERR_FFI_BADIDXW, s, key);
+  }
+}
+
 /* Handle ctype __index/__newindex metamethods. */
 static int ffi_index_meta(lua_State *L, CTState *cts, CType *ct, MMS mm)
 {
   CTypeID id = ctype_typeid(cts, ct);
   cTValue *tv = lj_ctype_meta(cts, id, mm);
   TValue *base = L->base;
-  if (!tv) {
-    const char *s;
-  err_index:
-    s = strdata(lj_ctype_repr(L, id, NULL));
-    if (tvisstr(L->base+1)) {
-      lj_err_callerv(L, LJ_ERR_FFI_BADMEMBER, s, strVdata(L->base+1));
-    } else {
-      const char *key = tviscdata(L->base+1) ?
-	strdata(lj_ctype_repr(L, cdataV(L->base+1)->ctypeid, NULL)) :
-	lj_typename(L->base+1);
-      lj_err_callerv(L, LJ_ERR_FFI_BADIDXW, s, key);
-    }
-  }
+  if (!tv)
+    ffi_err_index(L, id);
   if (!tvisfunc(tv)) {
     if (mm == MM_index) {
       cTValue *o = lj_meta_tget(L, tv, base+1);
       if (o) {
-	if (tvisnil(o)) goto err_index;
+	if (tvisnil(o)) ffi_err_index(L, id);
 	copyTV(L, L->top-1, o);
 	return 1;
       }
@@ -624,8 +626,8 @@ LJLIB_CF(ffi_getprivate)	LJLIB_REC(.)
   if (!(o+1 < L->top && tviscdata(o)))
     lj_err_argt(L, 1, LUA_TCDATA);
   ct = lj_cdata_index(cts, cdataV(o), o+1, &p, &qual, 1);
-  if ((qual & 1))
-    return ffi_index_meta(L, cts, ct, MM_index);
+  if ((qual & 1))  /* Never defer to a metamethod. */
+    ffi_err_index(L, ctype_typeid(cts, ct));
   if (lj_cdata_get(cts, ct, L->top-1, p))
     lj_gc_check(L);
   return 1;
@@ -642,8 +644,8 @@ LJLIB_CF(ffi_setprivate)	LJLIB_REC(.)
   if (!(o+2 < L->top && tviscdata(o)))
     lj_err_argt(L, 1, LUA_TCDATA);
   ct = lj_cdata_index(cts, cdataV(o), o+1, &p, &qual, 1);
-  if ((qual & 1))
-    return ffi_index_meta(L, cts, ct, MM_newindex);
+  if ((qual & 1))  /* Never defer to a metamethod. */
+    ffi_err_index(L, ctype_typeid(cts, ct));
   lj_cdata_set(cts, ct, p, o+2, qual);
   return 0;
 }
