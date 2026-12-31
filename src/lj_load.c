@@ -34,9 +34,9 @@ static TValue *cpparser(lua_State *L, lua_CFunction dummy, void *ud)
   UNUSED(dummy);
   cframe_errfunc(L->cframe) = -1;  /* Inherit error function. */
   bc = lj_lex_setup(L, ls);
-  if (ls->mode) {
+  if (ls->mode || bc) {
     int xmode = 1;
-    const char *mode = ls->mode;
+    const char *mode = ls->mode ? ls->mode : "t";
     char c;
     while ((c = *mode++)) {
       if (c == (bc ? 'b' : 't')) xmode = 0;
