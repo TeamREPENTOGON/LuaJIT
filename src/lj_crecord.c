@@ -663,8 +663,8 @@ static TRef crec_ct_tv(jit_State *J, CType *d, TRef dp, TRef sp, cTValue *sval)
       sp = emitir(IRT(IR_FLOAD, IRT_PTR), sp,
 		  ud->udtype == UDTYPE_IO_FILE ? IRFL_UDATA_FILE :
 						 IRFL_SBUF_R);
-    } else {
-      sp = emitir(IRT(IR_ADD, IRT_PTR), sp, lj_ir_kintp(J, sizeof(GCudata)));
+    } else {  /* Needs an explicit cast. Leave it to the interpreter. */
+      lj_trace_err(J, LJ_TRERR_BADTYPE);
     }
   } else if (tref_isstr(sp)) {
     if (ctype_isenum(d->info)) {  /* Match string against enum constant. */
@@ -688,9 +688,7 @@ static TRef crec_ct_tv(jit_State *J, CType *d, TRef dp, TRef sp, cTValue *sval)
       sid = CTID_A_CCHAR;
     }
   } else if (tref_islightud(sp)) {
-#if LJ_64
-    lj_trace_err(J, LJ_TRERR_NYICONV);
-#endif
+    lj_trace_err(J, LJ_TRERR_BADTYPE);
   } else {  /* NYI: tref_istab(sp). */
     IRType t;
     if (LJ_LIKELY(tviscdata(sval))) {

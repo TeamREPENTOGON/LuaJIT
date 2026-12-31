@@ -641,7 +641,10 @@ void lj_cconv_ct_tv(CTState *cts, CType *d,
       tmpptr = *(void **)tmpptr;
     else if (ud->udtype == UDTYPE_BUFFER)
       tmpptr = ((SBufExt *)tmpptr)->r;
+    else if (!(flags & CCF_CAST))  /* Untyped, needs an explicit cast. */
+      goto err_conv;
   } else if (tvislightud(o)) {
+    if (!(flags & CCF_CAST)) goto err_conv;
     tmpptr = lightudV(cts->g, o);
   } else if (tvisfunc(o)) {
     void *p = lj_ccallback_new(cts, d, funcV(o));
