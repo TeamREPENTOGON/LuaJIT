@@ -2186,6 +2186,11 @@ TRef recff_bit64_bitop(jit_State *J, TRef rb, TRef rc,
   return emitir(IRTG(IR_CNEWI, IRT_CDATA), lj_ir_kint(J, id), tr);
 }
 
+void lj_crecord_ct_tv(jit_State *J, CType *d, TRef dp, TRef sp, cTValue *sval)
+{
+  crec_ct_tv(J, d, dp, sp, sval);
+}
+
 void lj_crecord_copy(jit_State *J, TRef trdst, TRef trsrc, CTSize len, CType *ct)
 {
   crec_copy(J, trdst, trsrc, lj_ir_kint(J, (int32_t)len), ct);

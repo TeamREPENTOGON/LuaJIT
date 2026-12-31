@@ -393,18 +393,9 @@ fct = rec_cdata_field_resolve(J, ix, &base, &ofs, &fused, allowprivate);
   }
   switch (irt) {
   case IRT_PTR:
-    if (tref_isstr(val)) {
-      val = emitir(IRT(IR_ADD, IRT_PTR), val,
-		   lj_ir_kintp(J, (ptrdiff_t)sizeof(GCstr)));
-    } else if (tref_islightud(val)) {
-    } else if (tref_iscdata(val)) {
-      val = emitir(IRT(IR_FLOAD, IRT_PTR), val, IRFL_CDATA_PTR);
-    } else if (tref_isnil(val)) {
-      val = lj_ir_kptr(J, NULL);
-    } else {
-      return 0;
-    }
-    break;
+    if (ctype_isref(fct->info)) return 0;
+    lj_crecord_ct_tv(J, fct, dpr, val, &ix->valv);
+    return 1;
   case IRT_I64: case IRT_U64:
     lj_needsplit(J);
     {
