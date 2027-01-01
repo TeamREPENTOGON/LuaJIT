@@ -234,10 +234,10 @@ LJLIB_CF(ffi_meta___call)	LJLIB_REC(cdata_call)
     if (ret >= 0)
       return ret;
   }
-  /* Handle ctype __call/__new metamethod. */
+  /* Handle ctype __call metamethod. __new is ignored. */
   ct = ctype_raw(cts, id);
   if (ctype_isptr(ct->info)) id = ctype_cid(ct->info);
-  tv = lj_ctype_meta(cts, id, mm);
+  tv = mm == MM_new ? NULL : lj_ctype_meta(cts, id, mm);
   if (tv)
     return lj_meta_tailcall(L, tv);
   else if (mm == MM_call)

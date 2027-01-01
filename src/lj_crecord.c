@@ -1456,9 +1456,10 @@ void LJ_FASTCALL recff_cdata_call(jit_State *J, RecordFFData *rd)
   } else if (crec_call(J, rd, cd)) {
     return;
   }
-  /* Record ctype __call/__new metamethod. */
+  /* Record ctype __call metamethod. __new is ignored. */
   ct = ctype_raw(cts, id);
-  tv = lj_ctype_meta(cts, ctype_isptr(ct->info) ? ctype_cid(ct->info) : id, mm);
+  tv = mm == MM_new ? NULL :
+       lj_ctype_meta(cts, ctype_isptr(ct->info) ? ctype_cid(ct->info) : id, mm);
   if (tv) {
     if (tvisfunc(tv)) {
       crec_tailcall(J, rd, tv);
