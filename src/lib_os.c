@@ -7,6 +7,7 @@
 */
 
 #include <errno.h>
+#include <string.h>
 #include <time.h>
 
 #define lib_os_c
@@ -168,6 +169,20 @@ static int getfield(lua_State *L, const char *key, int d)
   return res;
 }
 
+#if LJ_TARGET_WINDOWS
+/* The CRT terminates the process for any conversion it doesn't know. */
+static void os_checkdate(lua_State *L, const char *s)
+{
+  while ((s = strchr(s, '%')) != NULL) {
+    s++;
+    if (*s == '#' || *s == 'E' || *s == 'O') s++;
+    if (*s == '\0' || !strchr("aAbBcCdDeFgGhHIjmMnprRStTuUVwWxXyYzZ%", *s))
+      luaL_argerror(L, 1, "invalid conversion specifier");
+    s++;
+  }
+}
+#endif
+
 LJLIB_CF(os_date)
 {
   const char *s = luaL_optstring(L, 1, "%c");
@@ -208,6 +223,9 @@ LJLIB_CF(os_date)
     SBuf *sb = &G(L)->tmpbuf;
     MSize sz = 0, retry = 4;
     const char *q;
+#if LJ_TARGET_WINDOWS
+    os_checkdate(L, s);
+#endif
     for (q = s; *q; q++)
       sz += (*q == '%') ? 30 : 1;  /* Overflow doesn't matter. */
     setsbufL(sb, L);
