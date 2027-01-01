@@ -100,6 +100,23 @@ static int32_t ffi_checkint(lua_State *L, int narg)
   return i;
 }
 
+/* Convert argument to a VLA/VLS element count. Unlike int32_t it must not wrap. */
+static CTSize ffi_checknelem(lua_State *L, int narg)
+{
+  CTState *cts = ctype_cts(L);
+  TValue *o = L->base + narg-1;
+  int64_t n;
+  if (o >= L->top)
+    lj_err_arg(L, narg, LJ_ERR_NOVAL);
+  if (tvisnum(o) && !(numV(o) >= 0 && numV(o) <= 2147483647.0))
+    lj_err_arg(L, narg, LJ_ERR_FFI_INVSIZE);
+  lj_cconv_ct_tv(cts, ctype_get(cts, CTID_INT64), (uint8_t *)&n, o,
+		 CCF_ARG(narg));
+  if (n < 0 || n > 0x7fffffff)
+    lj_err_arg(L, narg, LJ_ERR_FFI_INVSIZE);
+  return (CTSize)n;
+}
+
 /* -- C type metamethods -------------------------------------------------- */
 
 #define LJLIB_MODULE_ffi_meta
@@ -504,7 +521,7 @@ LJLIB_CF(ffi_new)	LJLIB_REC(.)
   GCcdata *cd;
   if ((info & CTF_VLA)) {
     o++;
-    sz = lj_ctype_vlsize(cts, ct, (CTSize)ffi_checkint(L, 2));
+    sz = lj_ctype_vlsize(cts, ct, ffi_checknelem(L, 2));
   }
   if (sz == CTSIZE_INVALID)
     lj_err_arg(L, 1, LJ_ERR_FFI_INVSIZE);
@@ -665,7 +682,7 @@ LJLIB_CF(ffi_sizeof)	LJLIB_REC(ffi_xof FF_ffi_sizeof)
   } else {
     CType *ct = lj_ctype_rawref(cts, id);
     if (ctype_isvltype(ct->info))
-      sz = lj_ctype_vlsize(cts, ct, (CTSize)ffi_checkint(L, 2));
+      sz = lj_ctype_vlsize(cts, ct, ffi_checknelem(L, 2));
     else
       sz = ctype_hassize(ct->info) ? ct->size : CTSIZE_INVALID;
     if (LJ_UNLIKELY(sz == CTSIZE_INVALID)) {

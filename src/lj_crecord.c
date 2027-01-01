@@ -1070,10 +1070,19 @@ static void crec_alloc(jit_State *J, RecordFFData *rd, CTypeID id)
     TRef trsz = TREF_NIL;
     if ((info & CTF_VLA)) {  /* Calculate VLA/VLS size at runtime. */
       CTSize sz0, sz1;
+      lua_Number n;
       if (!J->base[1] || J->base[2])
 	lj_trace_err(J, LJ_TRERR_NYICONV);  /* NYI: init VLA/VLS. */
-      trsz = crec_ct_tv(J, ctype_get(cts, CTID_INT32), 0,
-			J->base[1], &rd->argv[1]);
+      trsz = J->base[1];
+      if (!(tref_isnum(trsz) || tref_isint(trsz)))
+	lj_trace_err(J, LJ_TRERR_NYICONV);  /* NYI: non-number VLA/VLS size. */
+      /* The count must not wrap like an int32_t: only record exact counts. */
+      n = numberVnum(&rd->argv[1]);
+      if (!(n >= 0 && n <= 2147483647.0 && n == (lua_Number)(int32_t)n))
+	lj_trace_err(J, LJ_TRERR_NYICONV);
+      if (tref_isnum(trsz))
+	trsz = emitir(IRTGI(IR_CONV), trsz, IRCONV_INT_NUM|IRCONV_CHECK);
+      emitir(IRTGI(IR_GE), trsz, lj_ir_kint(J, 0));
       sz0 = lj_ctype_vlsize(cts, d, 0);
       sz1 = lj_ctype_vlsize(cts, d, 1);
       trsz = emitir(IRTGI(IR_MULOV), trsz, lj_ir_kint(J, (int32_t)(sz1-sz0)));
